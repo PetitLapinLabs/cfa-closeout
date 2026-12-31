@@ -1,0 +1,155 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'unsafe-inline' file:; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>Closeout · Petit Lapin Labs</title>
+<style>
+*{box-sizing:border-box}body{margin:auto;padding:0 4vw 48px;max-width:1480px;background:#f5f4ef;color:#192927;font:15px/1.48 system-ui,sans-serif;--teal:#006e64;--line:1px solid #d6d8d1;overflow-wrap:anywhere}
+header,nav,.bar,.row,.brand{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+header,.bar,.row{justify-content:space-between}
+header{padding:22px 0;border-bottom:1px solid #abb4ad}
+.brand{font-size:28px;font-weight:750;letter-spacing:-1.4px}
+small,.label,footer{color:#586460;font-size:13px;font-weight:450;letter-spacing:0}
+.label{font:bold 11px/1.6 system-ui;text-transform:uppercase;letter-spacing:1.35px}
+button{font:600 14px system-ui;cursor:pointer;background:transparent;color:inherit;padding:11px 14px;border:1px solid #bdc6be;border-radius:6px;min-height:42px}
+button:hover{background:#e6ece7}button:focus-visible,article:focus-visible{outline:3px solid #008779;outline-offset:2px}
+button:disabled{opacity:.5;cursor:default}
+#load,button[aria-pressed=true]{background:#173531;color:white;border-color:#173531}
+h1,h2,h3,p{margin:0}h1{font-size:clamp(27px,3vw,40px);letter-spacing:-1.6px;line-height:1.2;margin:6px 0}
+h2{font-size:24px;letter-spacing:-.85px}h3{font-size:18px;letter-spacing:-.4px}
+.intro{margin:28px 0 22px}.green,.s2,#mode{color:var(--teal)}.s0,#error{color:#b23b08}.s1{color:#635738}
+#summary{display:grid;grid-template-columns:1fr 1fr;border-block:var(--line);margin-bottom:20px}
+.stat{padding:14px 8px 14px 0;font-size:14px}.stat strong{display:block;font-size:30px;letter-spacing:-1px;font-variant-numeric:tabular-nums}
+#filters{gap:6px;margin-bottom:14px}#filters button{border-radius:22px}
+main,.books{display:grid;gap:18px;align-items:start;grid-template-columns:minmax(0,1fr)}
+#queue,article{background:#fffefa;border:var(--line);border-radius:10px;min-width:0}
+#queue button{width:100%;text-align:left;border:0;border-bottom:var(--line);border-radius:0;padding:16px 18px;display:block}
+#queue button:first-child{border-radius:9px 9px 0 0}#queue button:last-child{border:0;border-radius:0 0 9px 9px}
+#queue [aria-current=true]{background:#e0f1ec;box-shadow:inset 4px 0 #008476}
+.row{margin-bottom:5px}.row b{font-size:13px}
+article{padding:clamp(16px,2.3vw,32px)}article p{margin:6px 0}
+.books{margin-top:20px;gap:20px}.book{border-top:2px solid #243632;padding-top:12px;min-width:0}
+.fact{border-top:var(--line);margin-top:14px;padding-top:12px;font-size:14px}
+.action{background:#f3f4ee;padding:12px;margin-top:12px;font-size:14px}
+.urgent{background:#fff0e4;border-left:4px solid #ed5918}
+footer{margin-top:24px;border-top:var(--line);padding-top:14px}
+#error:not(:empty),.empty{padding:20px}
+@media(min-width:680px){#summary{grid-template-columns:repeat(4,1fr)}.books{grid-template-columns:repeat(2,minmax(0,1fr))}.stat+.stat{border-left:var(--line);padding-left:20px}}
+@media(min-width:960px){main{grid-template-columns:30% minmax(0,1fr)}#queue{max-height:680px;overflow:auto}#back{display:none}}
+@media(max-width:959px){#queue{max-height:min(42vh,360px);overflow:auto}}
+</style>
+<header><div class="brand"><svg width="34" height="37" viewBox="0 0 34 37" aria-hidden="true"><path fill="#18332f" d="M1 10 16 18V36L1 27ZM19 18 33 10V27L19 36Z"/><path fill="#008779" d="M2 7 17 0 32 7 17 15Z"/><path stroke="#f5f4ef" stroke-width="2" d="M10 3 25 11V20"/></svg>Closeout <small>Petit Lapin Labs</small></div>
+<nav><button id="reset">Use sample</button><button id="download">Sample JSON ↓</button><button id="load">Open JSON</button><input type="file" hidden id="file" accept=".json,application/json"></nav></header>
+<div id="error" role="alert"></div>
+<div class="bar intro"><div><div class="label" id="mode"></div><h1>Cancellation desk</h1><div>Check that the refund went to the right place and every parcel stopped.</div><small id="asof"></small><div><small>Closeout can check only supplied records. Include the full parcel list.</small></div></div><button id="export">Export exceptions ↓</button></div>
+<div id="summary" role="status"></div>
+<nav id="filters" aria-label="Queue filters"></nav>
+<main><section id="queue" aria-label="Priority queue"></section><article tabindex="-1" aria-label="Selected case"></article></main>
+<footer>Offline · Synthetic or redacted snapshots only · 1 MiB maximum. Processor success does not confirm customer receipt. No refunds or shipment changes are initiated.</footer>
+<script src="./engine.js"></script><script src="./sample.js"></script>
+<script>
+const $=s=>document.querySelector(s)
+function add(parent,tag,value,cls=''){
+ const n=document.createElement(tag);n.className=cls;n.textContent=value;parent.append(n);return n
+}
+const filters={'All':()=>true,'Urgent':c=>!c.rank,'Review':c=>c.rank===1,'Matched':c=>c.rank===2,'Closed with gaps':c=>c.rank<2&&c.p.ticket==='CLOSED'}
+let batch,rows,view,filter,selected
+function amount({amount:value,currency}){
+ if(!['USD','CAD','EUR','GBP'].includes(currency)||!Number.isSafeInteger(value))return value+' '+currency+' minor units'
+ const digits=String(value).replace(/^-/,'').padStart(3,'0')
+ return currency+' '+(value<0?'-':'')+digits.slice(0,-2)+'.'+digits.slice(-2)
+}
+function showTarget(target,block){
+ target.focus({preventScroll:true})
+ target.scrollIntoView({block})
+}
+const stamp=s=>s.replace('T',' ').replace('Z',' UTC')
+function openBatch(data){
+ const result=Closeout.analyze(data)
+ batch=data;rows=result;filter='All';selected=null
+ $('#error').textContent=''
+ $('#mode').textContent=data===sample?'Illustrative sample':'Imported snapshot'
+ $('#asof').textContent='Whole orders · Full refunds · As of '+stamp(data.cutoff)
+ const summary=$('#summary');summary.replaceChildren()
+ const closed=rows.filter(c=>c.p.ticket==='CLOSED').length
+ const gaps=rows.filter(filters['Closed with gaps']).length
+ const matched=rows.filter(filters.Matched).length
+ for(const [v,t,cls] of [[closed,'Tickets closed',''],[gaps,'Closed with gaps','s0'],[matched,'Matched by evidence','green'],[matched-closed+gaps,'Matched despite open / error','']]){
+ const box=add(summary,'div','','stat');add(box,'strong',v,cls);add(box,'span',t)}
+ render()
+}
+function render(){
+ const nav=$('#filters');nav.replaceChildren()
+ for(const [key,test] of Object.entries(filters)){
+ const b=add(nav,'button',key+'  '+rows.filter(test).length)
+ b.setAttribute('aria-pressed',String(key===filter))
+ b.onclick=()=>{filter=key;selected=null;render();$('#filters [aria-pressed=true]').focus()}
+ }
+ view=rows.filter(filters[filter]);selected=selected||view[0]
+ const out=$('#export'),count=view.filter(c=>c.rank<2).length
+ out.disabled=!count;out.textContent='Export exceptions ('+count+') ↓'
+ const q=$('#queue');q.replaceChildren();q.scrollTop=0
+ if(!view.length)add(q,'p','No cases in this view.','empty')
+ for(const c of view){
+ const b=add(q,'button',''),top=add(b,'div','','row')
+ add(top,'span',c.p.caseId);add(top,'b',c.status,'s'+c.rank)
+ add(b,'div',c.issues[0]?.reason||'Both ledgers agree')
+ add(b,'small',c.p.order+' · Ticket '+c.p.ticket)
+ b.setAttribute('aria-current',String(c===selected))
+ b.onclick=()=>{selected=c;for(const x of q.children)x.setAttribute('aria-current',String(x===b));detail();if(innerWidth<960)showTarget($('article'),'start')}
+ }
+ detail()
+}
+function detail(){
+ const a=$('article');a.replaceChildren()
+ if(!selected){add(a,'p','No case selected.');return}
+ const {p,status,rank,issues,refunds,warehouse}=selected
+ const head=add(a,'div','','bar')
+ add(head,'h2',p.caseId+' / '+p.order);add(head,'strong',status,'s'+rank)
+ add(a,'p',p.merchant+' · Ticket '+p.ticket+' · Promised '+stamp(p.promisedAt))
+ if(!rank)add(a,'p','Shipment movement reported. Check recovery immediately.','action urgent')
+ const books=add(a,'div','','books')
+ for(const [lane,list] of [['Money',refunds],['Dispatch',warehouse]]){
+ const money=lane==='Money',book=add(books,'section','','book')
+ const problems=issues.filter(i=>i.lane===lane)
+ add(book,'div',money?'01 / Processor':'02 / Warehouse','label')
+ add(book,'h3',problems.length?'Needs attention':money?'Refund successful':'Dispatch stopped',problems.length?'':'green')
+ add(book,'p',money?amount(p)+' · '+p.route+' · '+p.payment:'Stop required · '+p.expected.join(', '))
+ if(!list.length)add(book,'div','No observations supplied.','fact')
+ for(const r of list){
+ const f=add(book,'div','','fact')
+ add(f,'strong',(money?r.id:r.fulfillment)+' · '+r.status)
+ add(f,'p',money?amount(r)+' · '+r.method:r.source+' · Event '+stamp(r.eventAt))
+ add(f,'div',r.merchant+' / '+r.order+(money?' · '+r.caseId+' · '+r.payment:''))
+ add(f,'small','Observed '+stamp(r.observedAt))
+ }
+ const seen=new Set()
+ for(const i of problems){
+ const key=JSON.stringify([i.reason,i.action])
+ if(seen.has(key))continue
+ seen.add(key)
+ const box=add(book,'div','','action');add(box,'strong',i.reason);add(box,'p',i.action)
+ }
+ }
+ if(rank===2)add(a,'p',p.ticket==='CLOSED'?'Both ledgers support closure at cutoff.':'Support · Reconcile the ticket with both ledgers. Do not repeat the refund.','action')
+ add(a,'button','Back to queue').id='back'
+ $('#back').onclick=()=>showTarget($('#queue [aria-current=true]'),'center')
+}
+function save(name,data){
+ const url=URL.createObjectURL(new Blob([JSON.stringify(data,null,2)],{type:'application/json'}))
+ const a=document.createElement('a');a.href=url;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(url),30000)
+}
+$('#download').onclick=()=>save('closeout-sample.json',sample)
+$('#export').onclick=()=>save('closeout-exceptions.json',{dataset:$('#mode').textContent,...Closeout.report(batch,view,filter)})
+$('#reset').onclick=()=>openBatch(sample)
+$('#load').onclick=()=>$('#file').click()
+$('#file').onchange=async e=>{
+ const f=e.target.files[0];e.target.value='';if(!f)return
+ $('#load').disabled=$('#reset').disabled=true
+ try{
+ if(f.size>1048576)throw Error('File exceeds 1 MiB.')
+ openBatch(JSON.parse(await f.text()))
+ }catch(err){$('#error').textContent='Import rejected. Previous snapshot retained. '+(err instanceof SyntaxError?'Invalid JSON.':err.message)}
+ finally{$('#load').disabled=$('#reset').disabled=false}
+}
+openBatch(sample)
+</script></html>
